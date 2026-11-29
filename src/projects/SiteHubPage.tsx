@@ -7,7 +7,7 @@ import { Modal } from '../components/Modal'
 import { useToast } from '../components/toast'
 import { Button, cx, ErrorState, Field, FormError, Input, Panel, Skeleton } from '../components/ui'
 import { MODULES } from '../lib/permissions'
-import { formatDate, formatNPR, formatNumber } from '../lib/format'
+import { formatDate, formatNPR, formatNumber, plural } from '../lib/format'
 import { useAsyncData } from '../lib/useAsyncData'
 import { deleteProject, getProjectSummary, updateFinance, updateProject } from './api'
 import { ProjectForm, statusLabel } from './ProjectForm'
@@ -197,11 +197,6 @@ export function SiteHubPage() {
       </ConfirmDialog>
     </>
   )
-}
-
-function plural(n: number | string | null, one: string, many = `${one}s`) {
-  const v = Number(n ?? 0)
-  return `${formatNumber(v)} ${v === 1 ? one : many}`
 }
 
 function BoardFigure({ label, value }: { label: string; value: number }) {

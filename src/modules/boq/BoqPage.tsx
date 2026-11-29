@@ -6,17 +6,15 @@ import { Modal } from '../../components/Modal'
 import { DeleteRowButton, EditRowButton, LedgerSkeleton, PrintButton, PrintHeader } from '../../components/records'
 import { useToast } from '../../components/toast'
 import { Button, EmptyState, ErrorState, Field, FormError, Input, PageHeader, Panel } from '../../components/ui'
-import { fetchAll } from '../../lib/fetchAll'
 import { calc, formatNPR, formatNumber } from '../../lib/format'
-import { supabase, type Tables } from '../../lib/supabase'
-import { unwrap, updateOne, useAsyncData } from '../../lib/useAsyncData'
+import { api, type Tables } from '../../lib/api'
+import { useAsyncData } from '../../lib/useAsyncData'
 import { useProject } from '../../projects/ProjectLayout'
 
 type BoqItem = Tables<'boq_items'>
 type BoqInput = Pick<BoqItem, 'description' | 'unit' | 'quantity' | 'rate'>
 
-const listBoq = (projectId: string) =>
-  fetchAll<BoqItem>((from, to) => supabase.from('boq_items').select('*').eq('project_id', projectId).order('created_at').range(from, to))
+const listBoq = (projectId: string) => api<BoqItem[]>('GET', `/projects/${projectId}/records/boq`)
 
 /** Lowercase letters and digits only, so "pcc" matches "P.C.C." and "1:1.5:3" matches "1 1.5 3". */
 const squash = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
@@ -110,7 +108,7 @@ export function BoqPage() {
                     module="boq"
                     what={`BOQ item ${r.sn}`}
                     onDelete={async () => {
-                      await unwrap(supabase.from('boq_items').delete().eq('id', r.id))
+                      await api('DELETE', `/records/boq/${r.id}`)
                       reload()
                     }}
                   />
@@ -125,7 +123,7 @@ export function BoqPage() {
       <Modal open={adding} title="Add BOQ item" onClose={() => setAdding(false)}>
         <BoqForm
           onSave={async (input) => {
-            await unwrap(supabase.from('boq_items').insert({ ...input, org_id: project.org_id, project_id: project.id }))
+            await api('POST', `/projects/${project.id}/records/boq`, input)
             reload()
             toast('BOQ item added')
           }}
@@ -138,7 +136,7 @@ export function BoqPage() {
             key={editing.id}
             initial={editing}
             onSave={async (input) => {
-              await updateOne(supabase.from('boq_items').update(input).eq('id', editing.id).select('id'))
+              await api('PATCH', `/records/boq/${editing.id}`, input)
               reload()
               setEditing(null)
               toast('Changes saved')

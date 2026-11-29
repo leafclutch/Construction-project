@@ -51,3 +51,9 @@ export const calc = {
 function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100
 }
+
+/** "1 project", "3 projects" (count in Nepali grouping). */
+export function plural(n: number | string | null, one: string, many = `${one}s`) {
+  const v = Number(n ?? 0)
+  return `${formatNumber(v)} ${v === 1 ? one : many}`
+}

@@ -1,6 +1,5 @@
-// Phone notifications for owners/admins (sent by the `push` Edge Function when staff add records).
-import { supabase } from './supabase'
-import { unwrap } from './useAsyncData'
+// Phone notifications for owners/admins (the server sends them when site staff add records).
+import { api } from './api'
 
 const publicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined
 
@@ -29,14 +28,25 @@ export async function enablePush() {
     // The browser's push service is off or unreachable (e.g. Brave by default).
     throw { code: 'push_service' }
   }
+  await save(sub)
+}
+
+function save(sub: PushSubscription) {
   const { keys } = sub.toJSON()
-  await unwrap(supabase.rpc('save_push_subscription', { p_endpoint: sub.endpoint, p_p256dh: keys!.p256dh!, p_auth: keys!.auth! }))
+  return api('POST', '/push/subscription', { endpoint: sub.endpoint, p256dh: keys!.p256dh!, auth: keys!.auth! })
+}
+
+/** On app open: make sure the server still has this phone's subscription (it may have been
+ * removed, or saved for someone else who used this phone). Safe to repeat. */
+export async function syncPush() {
+  const sub = await currentSubscription().catch(() => null)
+  if (sub) await save(sub).catch(() => undefined)
 }
 
 /** Also runs on log out, so the next person on a shared phone never gets these. */
 export async function disablePush() {
   const sub = await currentSubscription()
   if (!sub) return
-  await supabase.from('push_subscriptions').delete().eq('endpoint', sub.endpoint)
+  await api('DELETE', '/push/subscription', { endpoint: sub.endpoint })
   await sub.unsubscribe()
 }

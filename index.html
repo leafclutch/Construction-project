@@ -11,16 +11,7 @@
     <meta name="apple-mobile-web-app-title" content="Thekka" />
     <meta name="description" content="Site records for thekedars: labour, materials, VAT bills, BOQ, steel and drawings." />
     <title>Thekka</title>
-    <script>
-      // Apply the saved or system theme before first paint.
-      try {
-        var t = localStorage.getItem('ns.theme')
-        if (!t) t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-        document.documentElement.dataset.theme = t
-        // Status bar colour = the app bar (surface) colour. Kept in step by src/app/theme.ts.
-        document.querySelector('meta[name=theme-color]').content = t === 'dark' ? '#19202c' : '#ffffff'
-      } catch (e) {}
-    </script>
+    <script src="/theme.js"></script>
   </head>
   <body>
     <div id="root"></div>

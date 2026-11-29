@@ -2,11 +2,12 @@ import { useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { Button, Field, FormError, Input } from '../components/ui'
 import { APP_NAME } from '../lib/brand'
-import { supabase } from '../lib/supabase'
 import { AuthLayout } from './AuthLayout'
+import { useAuth } from './AuthProvider'
 
 export function LoginPage() {
   const navigate = useNavigate()
+  const { signIn } = useAuth()
   const from = (useLocation().state as { from?: string } | null)?.from ?? '/'
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
@@ -16,13 +17,13 @@ export function LoginPage() {
     const form = new FormData(e.currentTarget)
     setBusy(true)
     setError(null)
-    const { error } = await supabase.auth.signInWithPassword({
-      email: String(form.get('email')).trim(),
-      password: String(form.get('password')),
-    })
-    setBusy(false)
-    if (error) return setError(error)
-    navigate(from, { replace: true })
+    try {
+      await signIn(String(form.get('email')).trim(), String(form.get('password')))
+      navigate(from, { replace: true })
+    } catch (err) {
+      setError(err)
+      setBusy(false)
+    }
   }
 
   return (

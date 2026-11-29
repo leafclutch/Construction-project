@@ -7,16 +7,15 @@ import { useToast } from '../../components/toast'
 import { Button, EmptyState, ErrorState, Field, FormError, Input, PageHeader, Panel, Select, Skeleton, cx } from '../../components/ui'
 import { MAX_DRAWING_BYTES, openFile, removeFile, uploadFile } from '../../lib/files'
 import { formatDate } from '../../lib/format'
-import { supabase, type Enums } from '../../lib/supabase'
-import { unwrap, useAsyncData } from '../../lib/useAsyncData'
+import { api, type DrawingCategory, type Tables } from '../../lib/api'
+import { useAsyncData } from '../../lib/useAsyncData'
 import { useProject } from '../../projects/ProjectLayout'
 
-type Category = Enums<'drawing_category'>
+type Category = DrawingCategory
 
 const CATEGORIES: Record<Category, string> = { structural: 'Structural', architectural: 'Architectural', mep: 'MEP', as_built: 'As-built' }
 
-const listDrawings = (projectId: string) =>
-  unwrap(supabase.from('drawings').select('*').eq('project_id', projectId).order('created_at', { ascending: false }))
+const listDrawings = (projectId: string) => api<Tables<'drawings'>[]>('GET', `/projects/${projectId}/records/drawings`)
 
 function fileSize(bytes: number) {
   return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
@@ -109,8 +108,7 @@ export function DrawingsPage() {
                   module="drawings"
                   what={d.title}
                   onDelete={async () => {
-                    await unwrap(supabase.from('drawings').delete().eq('id', d.id))
-                    await removeFile('drawings', d.file_path).catch(() => {})
+                    await api('DELETE', `/records/drawings/${d.id}`) // the server removes the file too
                     reload()
                   }}
                 />
@@ -126,18 +124,14 @@ export function DrawingsPage() {
           onSave={async (title, cat, file) => {
             const path = await uploadFile('drawings', project.org_id, project.id, file)
             try {
-              await unwrap(
-                supabase.from('drawings').insert({
-                  org_id: project.org_id,
-                  project_id: project.id,
-                  title,
-                  category: cat,
-                  file_path: path,
-                  file_name: file.name,
-                  file_size: file.size,
-                  mime_type: file.type || 'application/octet-stream',
-                }),
-              )
+              await api('POST', `/projects/${project.id}/records/drawings`, {
+                title,
+                category: cat,
+                file_path: path,
+                file_name: file.name.slice(-200),
+                file_size: file.size,
+                mime_type: file.type || 'application/octet-stream',
+              })
             } catch (e) {
               await removeFile('drawings', path).catch(() => {})
               throw e

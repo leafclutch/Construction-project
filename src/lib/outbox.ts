@@ -1,11 +1,11 @@
 // Records added on site without signal. Each one gets its own id up front, so sending it
 // twice (lost reply, app closed mid-upload) can never create two rows: the retry hits the
-// primary key (23505) and counts as done. Photos are kept as Blobs and uploaded first, to a
+// primary key and the server answers with the row already saved. Photos are kept as Blobs and uploaded first, to a
 // path made from that id, so a repeated upload is also harmless.
+import { api } from './api'
 import { getErrorMessage, isNetworkError } from './errors'
-import type { Bucket } from './files'
+import { putFile, removeFile, safeFileName, type Bucket } from './files'
 import { idb } from './idb'
-import { supabase } from './supabase'
 
 export type RecordTable = 'labour_entries' | 'material_entries' | 'vat_bills' | 'bbs_items'
 
@@ -57,33 +57,35 @@ export async function listOutbox(): Promise<OutboxItem[]> {
 }
 
 export function filePath(item: Pick<OutboxItem, 'id' | 'orgId' | 'projectId'> & { file: Pick<StoredFile, 'name'> }) {
-  const safeName = item.file.name.normalize('NFKD').replace(/[^\w.-]+/g, '_').slice(-80) || 'file'
-  return `${item.orgId}/${item.projectId}/${item.id}-${safeName}`
+  return `${item.orgId}/${item.projectId}/${item.id}-${safeFileName(item.file.name)}`
 }
 
-const alreadyExists = (e: { message?: string; statusCode?: string | number } | null) =>
-  Boolean(e) && (String(e?.statusCode) === '409' || /already exists|duplicate/i.test(e?.message ?? ''))
+const MODULE: Record<RecordTable, string> = { labour_entries: 'labour', material_entries: 'materials', vat_bills: 'bills', bbs_items: 'steel' }
 
-/** Sends one entry: photo first (path from the id), then the row. Safe to repeat. */
+/**
+ * Sends one entry: photo first (path from the id), then the row. Safe to repeat: the server
+ * keeps the first copy of the photo (409) and answers a repeated row with the saved one.
+ */
 export async function send(item: OutboxItem) {
-  const row: Record<string, unknown> = { ...item.row, id: item.id, org_id: item.orgId, project_id: item.projectId }
+  const row: Record<string, unknown> = { ...item.row, id: item.id }
   let uploadedNow: { bucket: Bucket; path: string } | null = null
   if (item.file) {
     const path = filePath({ ...item, file: item.file })
-    const { error } = await supabase.storage.from(item.file.bucket).upload(path, item.file.blob, { contentType: item.file.type || undefined })
-    if (error && !alreadyExists(error as never)) throw error
-    if (!error) uploadedNow = { bucket: item.file.bucket, path }
+    try {
+      await putFile(item.file.bucket, path, item.file.blob)
+      uploadedNow = { bucket: item.file.bucket, path }
+    } catch (e) {
+      if ((e as { status?: number }).status !== 409) throw e
+    }
     row[item.file.column] = path
   }
-  const { error } = await supabase.from(item.table).insert(row as never)
-  if (!error) return
-  if (error.code === '23505') {
-    // Ours already went through, or another row clashes (e.g. the same bill number twice).
-    const { data } = await supabase.from(item.table).select('id').eq('id', item.id).maybeSingle()
-    if (data) return
+  try {
+    await api('POST', `/projects/${item.projectId}/records/${MODULE[item.table]}`, row)
+  } catch (e) {
+    // Refused for good (not just no signal): don't leave the photo behind.
+    if (uploadedNow && !isNetworkError(e)) await removeFile(uploadedNow.bucket, uploadedNow.path).catch(() => {})
+    throw e
   }
-  if (uploadedNow && !isNetworkError(error)) await supabase.storage.from(uploadedNow.bucket).remove([uploadedNow.path])
-  throw error
 }
 
 /** Toast text after a save: the normal message, or that it waits on the phone. */

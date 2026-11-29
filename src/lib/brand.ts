@@ -1,8 +1,8 @@
-import type { Enums } from './supabase'
+import type { MemberRole } from './api'
 
 export { APP_NAME } from './appName'
 
-export type Role = Enums<'member_role'>
+export type Role = MemberRole
 
 export const ROLE_LABEL: Record<Role, string> = { owner: 'Owner', admin: 'Admin', site_staff: 'Site staff' }
 

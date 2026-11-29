@@ -1,0 +1,7 @@
+{
+  "dialect": "postgres",
+  "url": "env(MIGRATE_DATABASE_URL)",
+  "outFile": "server/db/types.ts",
+  "excludePattern": "public.{schema_migrations,sessions,users}",
+  "typeMapping": { "numeric": "number", "int8": "number", "date": "string", "timestamptz": "string" }
+}

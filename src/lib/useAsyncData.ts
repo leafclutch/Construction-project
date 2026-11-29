@@ -55,16 +55,3 @@ export function useAsyncData<T>(load: () => Promise<T>, deps: unknown[], cacheKe
     reload,
   }
 }
-
-/** Unwraps a Supabase `{ data, error }` result, throwing the error. */
-export async function unwrap<R extends { data: unknown; error: unknown }>(promise: PromiseLike<R>): Promise<NonNullable<R['data']>> {
-  const { data, error } = await promise
-  if (error) throw error
-  return data as NonNullable<R['data']>
-}
-
-/** For `.update(...).select('id')`: RLS skips rows silently, so zero rows updated means "not allowed". */
-export async function updateOne<R extends { data: unknown[] | null; error: unknown }>(promise: PromiseLike<R>) {
-  const rows = await unwrap(promise)
-  if (rows.length === 0) throw { code: '42501' }
-}

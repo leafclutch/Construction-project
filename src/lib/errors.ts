@@ -7,7 +7,7 @@ export function isNetworkError(error: unknown): boolean {
   return /failed to fetch|networkerror|load failed|fetch failed|network request failed/i.test(message)
 }
 
-/** Turns Supabase/Postgres/network errors into one sentence a user can act on. */
+/** Turns server/Postgres/network errors into one sentence a user can act on. */
 export function getErrorMessage(error: unknown): string {
   const e = error as MaybeError
   if (!e) return 'Something went wrong. Try again.'
@@ -53,6 +53,12 @@ export function getErrorMessage(error: unknown): string {
       return 'For safety, log out, log in again, then change your password.'
     case 'weak_password':
       return 'Choose a stronger password (at least 8 characters).'
+    case 'password_change_required':
+      return 'Set your own password first.'
+    case 'file_type':
+      return 'This file type is not allowed. Use a photo (JPG, PNG, WebP, HEIC) or a PDF.'
+    case 'file_too_large':
+      return 'This file is too large.'
     case 'over_request_rate_limit':
       return 'Too many attempts. Wait a minute and try again.'
   }

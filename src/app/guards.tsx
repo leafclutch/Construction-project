@@ -16,9 +16,16 @@ function FullPageLoading() {
 
 /** Signed-in users only. A temporary password must be replaced before anything else. */
 export function RequireAuth() {
-  const { session, ready, mustChangePassword } = useAuth()
+  const { session, ready, mustChangePassword, loadError, refresh } = useAuth()
   const location = useLocation()
   if (!ready) return <FullPageLoading />
+  // The server could not be asked who this is (it's down, not just no signal).
+  if (!session && loadError)
+    return (
+      <div className="grid min-h-dvh place-items-center p-4">
+        <ErrorState error={loadError} onRetry={() => void refresh()} />
+      </div>
+    )
   if (!session) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
   if (mustChangePassword) return <SetPasswordPage />
   return <Outlet />

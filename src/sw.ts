@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 // Service worker: keeps the app itself (HTML, JS, CSS, fonts, icons) on the phone so it opens
-// without signal, and shows push notifications. Data from Supabase is NOT cached here; the app
+// without signal, and shows push notifications. Data from the API is NOT cached here; the app
 // keeps its own copy per signed-in person (src/lib/offlineCache.ts) and clears it on log out.
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching'
 import { NavigationRoute, registerRoute } from 'workbox-routing'
@@ -10,7 +10,8 @@ declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: (string | { url:
 precacheAndRoute(self.__WB_MANIFEST)
 cleanupOutdatedCaches()
 // Every page of the single-page app is index.html.
-registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html')))
+// /api/* (e.g. opening a drawing or bill in a new tab) always goes to the server.
+registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html'), { denylist: [/^\/api\//] }))
 
 // The app asks for this after the person taps "Reload" on the update banner.
 self.addEventListener('message', (event) => {

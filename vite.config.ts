@@ -41,10 +41,13 @@ export default defineConfig(({ mode }) => ({
       },
     }),
   ],
+  // The API (pnpm dev:server) on the same address as the app, like in production.
+  server: { proxy: { '/api': 'http://127.0.0.1:8787' } },
+  preview: { proxy: { '/api': 'http://127.0.0.1:8787' } },
   test: {
-    // Integration tests in tests/ need the non-VITE_ secret too.
+    // Integration tests in tests/ need the database URLs from .env.local too.
     env: loadEnv(mode, process.cwd(), ''),
-    // They talk to the hosted project; an Edge Function cold start alone can take a few seconds.
+    // Each test makes several real requests and password hashes.
     testTimeout: 20_000,
   },
 }))
