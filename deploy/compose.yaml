@@ -1,0 +1,26 @@
+# On the VPS: cp deploy/.env.example deploy/.env, fill it in, then from the repo root:
+#   docker compose -f deploy/compose.yaml up -d --build
+name: thekka
+
+services:
+  thekka:
+    build:
+      context: ..
+      args:
+        VITE_VAPID_PUBLIC_KEY: ${VITE_VAPID_PUBLIC_KEY}
+    image: thekka:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TRUST_PROXY: "1" # behind Caddy/nginx on the same machine
+    # Only the reverse proxy on this machine reaches it; it serves HTTPS to the world.
+    ports:
+      - "127.0.0.1:8787:8787"
+    # Lets DATABASE_URL use host.docker.internal for a Postgres published on the VPS itself.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - thekka-files:/data/files
+
+volumes:
+  thekka-files:

@@ -1,58 +1,85 @@
-# Going to production
+# Going to production (VPS)
 
-Nothing here has been run yet. Each step needs the owner's go-ahead.
+Nothing here has been run yet. **Each step needs the owner's go-ahead.**
 
-## 1. Production Supabase project
-- Create it under the **company (Leafclutch) account**, on a paid plan. Free projects pause after a week idle, which would break a live demo.
-- Region: pick the one closest to Nepal (dev uses `ap-northeast-1`; `ap-south-1` Mumbai is closer).
+Thekka runs as one Docker container: the Node server (`server/`) answers `/api/*` and serves the built app.
+Data lives in the Postgres database `construction_contractors` on the VPS, files in a Docker volume.
 
-## 2. Schema
+## 0. What you need
+- SSH to the VPS, with Docker + the compose plugin.
+- A domain (or subdomain) pointing at the VPS. HTTPS is required: install, the camera and push only work on https.
+- The database owner login (`construction_admin`) and a superuser for step 1.
+
+## 1. App role (superuser, once)
+The server never logs in as the owner. It uses `thekka_app`, which can't bypass row security and owns nothing.
 ```bash
-# Use the prod session-pooler URL (port 5432), never the dev one.
-pnpm exec supabase db push --db-url "<prod session pooler URL>" --dry-run
-pnpm exec supabase db push --db-url "<prod session pooler URL>"
+psql "<superuser url>/construction_contractors" -v app_password='<new strong password>' -f db/roles.sql
 ```
-This creates every table, RLS policy, column grant and both storage buckets. Never run tests against prod.
+Keep that password for `DATABASE_URL` below.
 
-## 3. Edge Function
+## 2. Settings
+On the VPS, in the repo folder:
 ```bash
-pnpm exec supabase functions deploy accounts --remote=<prod ref> --no-verify-jwt --use-api
+cp deploy/.env.example deploy/.env    # never committed
 ```
-`--no-verify-jwt` is intended: the function checks the caller's login itself (works with the new JWT signing keys). It uses the project's own service key, which Supabase gives it automatically; nothing to configure.
+Fill in:
+- `DATABASE_URL`: `thekka_app` and its password. Host:
+  - Postgres on the VPS itself: `host.docker.internal` (Postgres must listen on the Docker bridge and `pg_hba.conf` must allow `thekka_app` from it);
+  - Postgres in another container: put both on one Docker network and use its container name.
+- VAPID keys, new for production: `pnpm dlx web-push generate-vapid-keys`. Public key → `VITE_VAPID_PUBLIC_KEY` (built into the app), private → `VAPID_PRIVATE_KEY`.
+- Leave `MIGRATE_DATABASE_URL` empty: the running app must not hold the owner password.
 
-### Push notifications (function `push`)
-Generate VAPID keys once per environment: `pnpm dlx web-push generate-vapid-keys`.
+## 3. Build and start
 ```bash
-pnpm exec supabase functions deploy push --remote=<prod ref> --no-verify-jwt --use-api
-pnpm exec supabase secrets set --project-ref <prod ref> VAPID_PUBLIC_KEY=… VAPID_PRIVATE_KEY=… PUSH_SECRET=<long random string>
+docker compose -f deploy/compose.yaml up -d --build
+docker compose -f deploy/compose.yaml ps        # "healthy" after ~10 s
+curl -s http://127.0.0.1:8787/api/health        # {"ok":true}
 ```
-Then in the SQL editor (migration 5 already enabled `pg_net`; the trigger does nothing until these exist):
-```sql
-select vault.create_secret('https://<prod ref>.supabase.co/functions/v1/push', 'push_url');
-select vault.create_secret('<same PUSH_SECRET>', 'push_secret');
+The container listens on `127.0.0.1:8787` only. It runs as a non-root user, stores files in the volume `thekka-files`, and stops cleanly on `docker stop` (finishes open requests first).
+
+## 4. Database tables (owner, once per release that adds a migration)
+Run inside the image, so nothing else needs installing. The owner URL is typed, not saved:
+```bash
+read -rs MIGRATE_DATABASE_URL && export MIGRATE_DATABASE_URL   # postgresql://construction_admin:…@host/construction_contractors
+docker compose -f deploy/compose.yaml run --rm -e MIGRATE_DATABASE_URL thekka node server-dist/migrate.js --list   # what will run
+docker compose -f deploy/compose.yaml run --rm -e MIGRATE_DATABASE_URL thekka node server-dist/migrate.js
 ```
-The app needs `VITE_VAPID_PUBLIC_KEY` (the public key) at build time.
+Each file in `db/migrations/` runs once, in its own transaction, and is recorded in `schema_migrations`.
 
-## 4. Auth settings (dashboard, not in migrations)
-- Authentication → Sign In / Providers → **turn off "Allow new users to sign up"**. Logins are created only by the accounts function.
-- Password minimum length: 8 (the app asks for 8).
-- No SMTP and no redirect URLs needed: the app never sends email.
-
-## 5. First super admin
-Create the user in the dashboard (Authentication → Users → Add user, "Auto confirm"), then in the SQL editor:
-```sql
-insert into public.platform_admins (user_id)
-select id from auth.users where email = '<their email>';
+## 5. First accounts (passwords typed by the person, never stored in plain text)
+```bash
+docker compose -f deploy/compose.yaml run --rm -it -e MIGRATE_DATABASE_URL thekka node server-dist/create-admin.js --super
+docker compose -f deploy/compose.yaml run --rm -it -e MIGRATE_DATABASE_URL thekka node server-dist/create-admin.js --firm "Firm name"
+unset MIGRATE_DATABASE_URL
 ```
-They log in and land on `/platform`, where they create firms.
+- `--super`: a Leafclutch super admin (`leafclutch@gmail.com`). They log in and land on `/platform`.
+- `--firm`: a firm and its owner (`sandesh@gmail.com`). Or the super admin creates the firm from `/platform` instead.
 
-## 6. Hosting
-Any static host works (Vercel, Netlify, Cloudflare Pages).
-- Build command `pnpm build`, output folder `dist`.
-- Environment variables: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_VAPID_PUBLIC_KEY` from the **prod** project. Nothing else. Never the secret key.
-- HTTPS is required: the service worker, install and push only work on https (or localhost).
-- Don't cache `sw.js` and `index.html` long (`Cache-Control: no-cache`), or phones get updates late. Hashed `assets/*` can be cached forever.
-- SPA fallback: every path must serve `index.html` (Vercel/Netlify/Cloudflare do this with a one-line rewrite rule).
+## 6. HTTPS
+Point a reverse proxy at `127.0.0.1:8787`:
+- Caddy: `deploy/Caddyfile` (automatic certificates).
+- nginx (if the VPS already uses it for other projects): `proxy_pass http://127.0.0.1:8787;`, `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`, `client_max_body_size 55m;` (drawings are up to 50 MB).
 
-## 7. Smoke test on prod
-Super admin creates a firm → owner logs in with the temporary password and sets their own → owner creates a project → owner adds a staff member to it with the "Store keeper" preset → staff logs in, sets a password, sees only that project and only Materials/Bills → add one row in each module (with a photo) as the owner → print a page. Delete the test firm afterwards.
+Compose sets `TRUST_PROXY=1`, so the login rate limit uses the real address from the proxy.
+
+## 7. Lock down
+- Firewall port 5432 (Postgres) to the VPS only; nothing outside needs it after step 4.
+- Change the database password that was shared in chat.
+
+## 8. Backups
+Data is in two places; back up both, daily:
+```bash
+pg_dump -Fc "<owner url>" > thekka-$(date +%F).dump
+docker run --rm -v thekka_thekka-files:/f -v "$PWD":/b alpine tar czf /b/thekka-files-$(date +%F).tgz -C /f .
+```
+(`docker volume ls` shows the volume's exact name.) Keep copies off the VPS. Restore = `pg_restore` + untar into the volume.
+
+## 9. Updating
+```bash
+git pull
+docker compose -f deploy/compose.yaml up -d --build   # then step 4 if there is a new migration
+```
+Phones pick up the new version on their next visit ("A new version of Thekka is ready" → Reload).
+
+## 10. Smoke test on prod
+Super admin creates a firm → owner logs in with the temporary password and sets their own → owner creates a project → owner adds a staff member to it with the "Store keeper" preset → staff logs in, sets a password, sees only that project and only Materials/Bills → add one row in each module (with a photo) as the owner → print a page → install on an Android phone. Pause the test firm afterwards.
