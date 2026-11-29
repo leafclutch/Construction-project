@@ -8,8 +8,8 @@ import { ROLE_LABEL } from '../lib/brand'
 import { compressImage } from '../lib/compressImage'
 import { isInstalled, isIos } from '../lib/install'
 import { currentSubscription, disablePush, enablePush, pushSupported } from '../lib/push'
-import { supabase } from '../lib/supabase'
-import { unwrap } from '../lib/useAsyncData'
+import { api } from '../lib/api'
+import { putFile, removeFile } from '../lib/files'
 
 export function ProfilePage() {
   const { session, memberships, membership, selectOrg, fullName, refresh, isAdmin, avatarUrl } = useAuth()
@@ -34,7 +34,7 @@ export function ProfilePage() {
 
         <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
           <Section title="Your name" description="Your team sees this name in lists and on records.">
-            <NameForm userId={session!.user.id} fullName={fullName ?? ''} onSaved={refresh} />
+            <NameForm fullName={fullName ?? ''} onSaved={refresh} />
           </Section>
           <Section title="Password" description="At least 8 characters. You stay logged in here.">
             <PasswordForm />
@@ -91,7 +91,7 @@ function Section({ title, description, children }: { title: string; description:
   )
 }
 
-function NameForm({ userId, fullName, onSaved }: { userId: string; fullName: string; onSaved: () => Promise<void> }) {
+function NameForm({ fullName, onSaved }: { fullName: string; onSaved: () => Promise<void> }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const toast = useToast()
@@ -101,7 +101,7 @@ function NameForm({ userId, fullName, onSaved }: { userId: string; fullName: str
     setBusy(true)
     setError(null)
     try {
-      await unwrap(supabase.from('profiles').update({ full_name: String(new FormData(e.currentTarget).get('full_name')).trim() }).eq('id', userId).select('id'))
+      await api('PATCH', '/profile', { full_name: String(new FormData(e.currentTarget).get('full_name')).trim() })
       await onSaved()
       toast('Name saved')
     } catch (err) {
@@ -135,11 +135,16 @@ function PasswordForm() {
     if (password !== String(f.get('confirm'))) return setError({ code: 'password_mismatch' })
     setBusy(true)
     setError(null)
-    const { error } = await supabase.auth.updateUser({ password })
-    setBusy(false)
-    if (error) return setError(error)
-    form.reset()
-    toast('Password changed')
+    try {
+      // Other phones and browsers are logged out; this one stays in.
+      await api('POST', '/auth/password', { password })
+      form.reset()
+      toast('Password changed')
+    } catch (err) {
+      setError(err)
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -204,23 +209,21 @@ function PushToggle() {
   )
 }
 
-/** Swaps the profile photo: upload the new file, point the profile at it, then delete the old one. */
+/** Swaps the profile photo: upload the new file, then point the profile at it (the server deletes the old one). */
 async function savePhoto(userId: string, file: File | null) {
-  const { avatar_path: old } = await unwrap(supabase.from('profiles').select('avatar_path').eq('id', userId).single())
   let path: string | null = null
   if (file) {
     // Always scaled: the avatar is shown at most 64 px wide.
     const small = await compressImage(file, 512, 0.85, 0)
     path = `${userId}/${crypto.randomUUID()}.${small.type === 'image/png' ? 'png' : small.type === 'image/webp' ? 'webp' : 'jpg'}`
-    await unwrap(supabase.storage.from('avatars').upload(path, small, { contentType: small.type }))
+    await putFile('avatars', path, small)
   }
   try {
-    await unwrap(supabase.from('profiles').update({ avatar_path: path }).eq('id', userId).select('id').single())
+    await api('PATCH', '/profile', { avatar_path: path })
   } catch (e) {
-    if (path) await supabase.storage.from('avatars').remove([path])
+    await removeFile('avatars', path).catch(() => {})
     throw e
   }
-  if (old) await supabase.storage.from('avatars').remove([old])
 }
 
 function PhotoButtons({ userId, hasPhoto, onSaved }: { userId: string; hasPhoto: boolean; onSaved: () => Promise<void> }) {

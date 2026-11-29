@@ -1,31 +1,34 @@
-import type { Session } from '@supabase/supabase-js'
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { api, type ApiError, type MemberRole, type OrgStatus } from '../lib/api'
 import { isNetworkError } from '../lib/errors'
 import { clearCache, setCacheUser } from '../lib/offlineCache'
 import { clearOutbox, setOutboxUser } from '../lib/outbox'
-import { disablePush } from '../lib/push'
-import { supabase, type Enums } from '../lib/supabase'
+import { disablePush, syncPush } from '../lib/push'
 
 export type Membership = {
   orgId: string
   orgName: string
-  role: Enums<'member_role'>
+  role: MemberRole
   /** false: the firm turned this person's access off */
   active: boolean
-  orgStatus: Enums<'org_status'>
+  orgStatus: OrgStatus
   /** Thekka support looking at a firm: can see everything, change nothing */
   readOnly?: boolean
 }
 
-type Loaded = {
+/** GET /api/auth/me */
+type Me = {
   userId: string
-  list: Membership[]
+  email: string | null
   fullName: string | null
-  /** Signed link to the profile photo (7 days), or null for initials. */
+  /** Served by the API (it checks it's yours), or null for initials. */
   avatarUrl: string | null
   mustChangePassword: boolean
   platformAdmin: boolean
+  memberships: Membership[]
 }
+
+type Session = { user: { id: string; email: string } }
 
 type AuthState = {
   session: Session | null
@@ -45,6 +48,7 @@ type AuthState = {
   /** Super admin only: open a firm read-only, or null to leave it */
   viewOrg: (org: { id: string; name: string } | null) => void
   refresh: () => Promise<void>
+  signIn: (email: string, password: string) => Promise<void>
   signOut: () => Promise<void>
 }
 
@@ -52,6 +56,10 @@ const AuthContext = createContext<AuthState | null>(null)
 const ORG_KEY = 'ns.org'
 const VIEW_KEY = 'ns.view'
 const authKey = (userId: string) => `ns.auth.${userId}`
+// The last person signed in on this phone, so the app opens without signal.
+const LAST_KEY = 'ns.me'
+// Logged out without signal: the login cookie is ended with the server at the next chance.
+const LOGOUT_KEY = 'ns.logout'
 
 function readView(): { id: string; name: string } | null {
   try {
@@ -62,57 +70,51 @@ function readView(): { id: string; name: string } | null {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<Session | null | undefined>(undefined)
-  const [loaded, setLoaded] = useState<Loaded | null>(null)
+  // undefined while loading, null when signed out
+  const [me, setMe] = useState<Me | null | undefined>(undefined)
   const [loadError, setLoadError] = useState<unknown>(null)
   const [orgId, setOrgId] = useState(() => localStorage.getItem(ORG_KEY))
   const [viewing, setViewing] = useState(readView)
 
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setSession(data.session))
-    const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next))
-    return () => data.subscription.unsubscribe()
+  const refresh = useCallback(async () => {
+    try {
+      if (localStorage.getItem(LOGOUT_KEY)) {
+        await api('POST', '/auth/logout')
+        localStorage.removeItem(LOGOUT_KEY)
+      }
+      const next = await api<Me>('GET', '/auth/me')
+      localStorage.setItem(LAST_KEY, next.userId)
+      localStorage.setItem(authKey(next.userId), JSON.stringify(next))
+      setLoadError(null)
+      setMe(next)
+      if (!next.mustChangePassword) void syncPush()
+    } catch (e) {
+      if ((e as ApiError).status === 401) {
+        setLoadError(null)
+        return setMe(null)
+      }
+      // No signal: open with what this person had last time (their firm, role, name).
+      const last = localStorage.getItem(LAST_KEY)
+      const saved = last && !localStorage.getItem(LOGOUT_KEY) ? localStorage.getItem(authKey(last)) : null
+      if (isNetworkError(e) && saved) {
+        setLoadError(null)
+        return setMe(JSON.parse(saved))
+      }
+      setLoadError(e)
+    }
   }, [])
 
-  const userId = session?.user.id
+  useEffect(() => {
+    // State is set after the fetch resolves, not synchronously.
+    // eslint-disable-next-line react/set-state-in-effect
+    void refresh()
+    // A request was refused with 401 (logged out elsewhere, password reset): check again.
+    const recheck = () => void refresh()
+    window.addEventListener('app:signed-out', recheck)
+    return () => window.removeEventListener('app:signed-out', recheck)
+  }, [refresh])
 
-  const refresh = useCallback(async () => {
-    if (!userId) return
-    const [memberships, profile, platform] = await Promise.all([
-      supabase.from('memberships').select('role, org_id, active, organizations(name, status)').eq('user_id', userId).order('created_at'),
-      supabase.from('profiles').select('must_change_password, full_name, avatar_path').eq('id', userId).maybeSingle(),
-      supabase.from('platform_admins').select('user_id').eq('user_id', userId).maybeSingle(),
-    ])
-    const error = memberships.error ?? profile.error ?? platform.error
-    // No signal: open with what this person had last time (their firm, role, name).
-    if (error && isNetworkError(error)) {
-      const saved = localStorage.getItem(authKey(userId))
-      if (saved) {
-        setLoadError(null)
-        setLoaded(JSON.parse(saved))
-        return
-      }
-    }
-    setLoadError(error)
-    const avatarPath = profile.data?.avatar_path
-    const avatar = avatarPath ? await supabase.storage.from('avatars').createSignedUrl(avatarPath, 7 * 86400) : null
-    const next: Loaded = {
-      userId,
-      list: (memberships.data ?? []).map((m) => ({
-        orgId: m.org_id,
-        orgName: m.organizations?.name ?? '',
-        role: m.role,
-        active: m.active,
-        orgStatus: m.organizations?.status ?? 'active',
-      })),
-      fullName: profile.data?.full_name ?? null,
-      avatarUrl: avatar?.data?.signedUrl ?? null,
-      mustChangePassword: profile.data?.must_change_password ?? false,
-      platformAdmin: Boolean(platform.data),
-    }
-    setLoaded(next)
-    if (!error) localStorage.setItem(authKey(userId), JSON.stringify(next))
-  }, [userId])
+  const userId = me?.userId
 
   // Offline data and the outbox belong to whoever is signed in.
   useEffect(() => {
@@ -120,16 +122,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setOutboxUser(userId ?? null)
   }, [userId])
 
-  useEffect(() => {
-    // State is set after the fetch resolves, not synchronously.
-    // eslint-disable-next-line react/set-state-in-effect
-    void refresh()
-  }, [refresh])
-
-  // Signed out => nothing; signed in => undefined until this user's data arrives.
-  const mine = session === undefined ? undefined : !userId ? null : loaded?.userId === userId ? loaded : undefined
-  const memberships = mine === undefined ? undefined : (mine?.list ?? [])
-  const platformAdmin = mine?.platformAdmin ?? false
+  const memberships = me === undefined ? undefined : (me?.memberships ?? [])
+  const platformAdmin = me?.platformAdmin ?? false
 
   const membership: Membership | null =
     platformAdmin && viewing
@@ -149,31 +143,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setViewing(org)
   }, [])
 
+  const signIn = useCallback(
+    async (email: string, password: string) => {
+      await api('POST', '/auth/login', { email, password })
+      localStorage.removeItem(LOGOUT_KEY)
+      await refresh()
+    },
+    [refresh],
+  )
+
   const signOut = useCallback(async () => {
     if (userId) localStorage.removeItem(authKey(userId))
+    localStorage.removeItem(LAST_KEY)
     await disablePush().catch(() => undefined)
     await clearOutbox()
     await clearCache()
-    await supabase.auth.signOut()
+    await api('POST', '/auth/logout').catch((e) => {
+      if (isNetworkError(e)) localStorage.setItem(LOGOUT_KEY, '1')
+    })
     for (const key of [ORG_KEY, VIEW_KEY]) localStorage.removeItem(key)
     setOrgId(null)
     setViewing(null)
+    setMe(null)
   }, [userId])
 
+  const session: Session | null = me ? { user: { id: me.userId, email: me.email ?? '' } } : null
+
   const value: AuthState = {
-    session: session ?? null,
+    session,
     memberships,
     membership,
     loadError,
-    ready: session !== undefined && (session === null || mine !== undefined),
+    ready: me !== undefined || Boolean(loadError),
     isAdmin: Boolean(membership && !membership.readOnly && membership.active && membership.orgStatus === 'active' && membership.role !== 'site_staff'),
     platformAdmin,
-    mustChangePassword: mine?.mustChangePassword ?? false,
-    fullName: mine?.fullName ?? null,
-    avatarUrl: mine?.avatarUrl ?? null,
+    mustChangePassword: me?.mustChangePassword ?? false,
+    fullName: me?.fullName ?? null,
+    avatarUrl: me?.avatarUrl ?? null,
     selectOrg,
     viewOrg,
     refresh,
+    signIn,
     signOut,
   }
 

@@ -26,3 +26,8 @@ dist-ssr
 # Supabase CLI
 supabase/.temp
 .env
+
+# Local backend files (uploads in dev)
+.data/
+server-dist/
+deploy/.env

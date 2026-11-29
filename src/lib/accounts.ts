@@ -1,23 +1,15 @@
-import { FunctionsHttpError } from '@supabase/supabase-js'
+import { api } from './api'
 import type { Permission } from './permissions'
-import { supabase } from './supabase'
 
-// Client for supabase/functions/accounts. Account creation and password resets need the
-// service key, so they run there; the function checks who is calling.
+// Logins are created and reset by the server (temporary password, must be changed on first
+// login). The database checks who is asking.
 
 export type Credentials = { email: string; password: string }
 
-async function call<T>(body: Record<string, unknown>): Promise<T> {
-  const { data, error } = await supabase.functions.invoke('accounts', { body })
-  if (error instanceof FunctionsHttpError) throw (await error.context.json().catch(() => null)) ?? { code: 'server_error' }
-  if (error) throw error
-  return data as T
-}
-
 export const createFirm = (input: { firm_name: string; owner_name: string; owner_email: string }) =>
-  call<Credentials & { org_id: string }>({ action: 'create_firm', ...input })
+  api<Credentials & { org_id: string }>('POST', '/platform/firms', input)
 
-export const setFirmStatus = (orgId: string, status: 'active' | 'suspended') => call({ action: 'set_firm_status', org_id: orgId, status })
+export const setFirmStatus = (orgId: string, status: 'active' | 'suspended') => api('PATCH', `/platform/firms/${orgId}`, { status })
 
 export const createStaff = (input: {
   org_id: string
@@ -26,6 +18,9 @@ export const createStaff = (input: {
   role: 'site_staff' | 'admin'
   project_id?: string
   permissions?: Permission[]
-}) => call<Credentials & { user_id: string }>({ action: 'create_staff', ...input })
+}) => {
+  const { org_id, ...body } = input
+  return api<Credentials & { user_id: string }>('POST', `/orgs/${org_id}/staff`, body)
+}
 
-export const resetPassword = (orgId: string, userId: string) => call<Credentials>({ action: 'reset_password', org_id: orgId, user_id: userId })
+export const resetPassword = (orgId: string, userId: string) => api<Credentials>('POST', `/orgs/${orgId}/staff/${userId}/reset-password`)

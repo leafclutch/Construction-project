@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Button, Field, FormError, Input } from '../components/ui'
-import { supabase } from '../lib/supabase'
-import { unwrap } from '../lib/useAsyncData'
+import { api } from '../lib/api'
 import { AuthLayout } from './AuthLayout'
 import { useAuth } from './AuthProvider'
 
@@ -19,9 +18,7 @@ export function SetPasswordPage() {
     setBusy(true)
     setError(null)
     try {
-      const { error } = await supabase.auth.updateUser({ password })
-      if (error) throw error
-      await unwrap(supabase.from('profiles').update({ must_change_password: false }).eq('id', session!.user.id).select('id'))
+      await api('POST', '/auth/password', { password })
       await refresh()
     } catch (err) {
       setError(err)

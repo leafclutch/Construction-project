@@ -8,10 +8,9 @@ import { useToast } from '../../components/toast'
 import { Button, cx, EmptyState, ErrorState, Field, FormError, Input, PageHeader, Panel, Select } from '../../components/ui'
 import { calc, formatNumber } from '../../lib/format'
 import { savedText } from '../../lib/outbox'
-import { supabase } from '../../lib/supabase'
-import { unwrap, updateOne, useAsyncData } from '../../lib/useAsyncData'
+import { useAsyncData } from '../../lib/useAsyncData'
 import { useProject } from '../../projects/ProjectLayout'
-import { addBbs, listBbs, type BbsItem, type SteelInput } from './api'
+import { addBbs, deleteBbs, listBbs, updateBbs, type BbsItem, type SteelInput } from './api'
 
 // Must match the CHECK constraint on bbs_items.bar_dia_mm.
 const DIAMETERS = [6, 8, 10, 12, 16, 20, 25, 28, 32, 36, 40]
@@ -105,7 +104,7 @@ export function SteelPage() {
                     module="steel"
                     what={r.member}
                     onDelete={async () => {
-                      await unwrap(supabase.from('bbs_items').delete().eq('id', r.id))
+                      await deleteBbs(r.id)
                       reload()
                     }}
                   />
@@ -123,7 +122,7 @@ export function SteelPage() {
             key={editing.id}
             initial={editing}
             onSave={async (input) => {
-              await updateOne(supabase.from('bbs_items').update(input).eq('id', editing.id).select('id'))
+              await updateBbs(editing.id, input)
               reload()
               setEditing(null)
               toast('Changes saved')

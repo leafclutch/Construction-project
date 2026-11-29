@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import sql from '../../supabase/migrations/20261127000004_managed_saas.sql?raw'
+import sql from '../../db/migrations/0001_init.sql?raw'
 import { ALL_PERMISSIONS, allowed, PRESETS, togglePermission } from './permissions'
 
 describe('permissions', () => {

@@ -9,20 +9,22 @@ import { LedgerSkeleton } from '../components/records'
 import { useToast } from '../components/toast'
 import { Button, EmptyState, ErrorState, Field, FormError, Input, PageHeader, Panel, cx } from '../components/ui'
 import { createFirm, resetPassword, setFirmStatus, type Credentials } from '../lib/accounts'
-import { formatDate, formatNumber } from '../lib/format'
-import { supabase } from '../lib/supabase'
-import { unwrap, useAsyncData } from '../lib/useAsyncData'
+import { formatDate, plural } from '../lib/format'
+import { api, type MemberRole, type OrgStatus } from '../lib/api'
+import { useAsyncData } from '../lib/useAsyncData'
 
-// ponytail: loads every firm at once; page it when there are more than a few hundred.
-const listFirms = () =>
-  unwrap(
-    supabase
-      .from('organizations')
-      .select('id, name, status, created_at, projects(count), memberships(user_id, role, profiles(full_name, email))')
-      .order('created_at', { ascending: false }),
-  )
+type Firm = {
+  id: string
+  name: string
+  status: OrgStatus
+  created_at: string
+  projects: { count: number }[]
+  memberships: { user_id: string; role: MemberRole; profiles: { full_name: string; email: string | null } | null }[]
+}
 
-type Firm = Awaited<ReturnType<typeof listFirms>>[number]
+// ponytail: loads every firm at once (server side too); page it when there are more than a few hundred.
+const listFirms = () => api<Firm[]>('GET', '/platform/firms')
+
 type Dialog = { kind: 'new' } | { kind: 'reset' | 'suspend'; firm: Firm } | { kind: 'credentials'; title: string; name: string; credentials: Credentials }
 
 const ownerOf = (f: Firm) => f.memberships.find((m) => m.role === 'owner')
@@ -103,7 +105,7 @@ export function FirmsPage() {
                         {owner ? `${owner.profiles?.full_name || 'Owner'} · ${owner.profiles?.email}` : 'No owner'}
                       </p>
                       <p className="num mt-0.5 text-xs text-muted">
-                        {formatNumber(f.projects[0]?.count ?? 0)} projects · {formatNumber(f.memberships.length)} people · since {formatDate(f.created_at)}
+                        {plural(f.projects[0]?.count ?? 0, 'project')} · {plural(f.memberships.length, 'person', 'people')} · since {formatDate(f.created_at)}
                       </p>
                     </div>
                     <div className="ml-auto flex shrink-0 items-center gap-1">
