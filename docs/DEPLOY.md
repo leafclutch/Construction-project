@@ -58,7 +58,7 @@ unset MIGRATE_DATABASE_URL
 ## 6. HTTPS
 Point a reverse proxy at `127.0.0.1:8787`:
 - Caddy: `deploy/Caddyfile` (automatic certificates).
-- nginx (if the VPS already uses it for other projects): `proxy_pass http://127.0.0.1:8787;`, `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`, `client_max_body_size 55m;` (drawings are up to 50 MB).
+- nginx (if the VPS already uses it for other projects): `proxy_pass http://127.0.0.1:8787;`, `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`, `client_max_body_size 55m;` (drawings are up to 50 MB). Also `gzip on; gzip_types application/json text/css application/javascript;`: a big ledger is ~1.8 MB of JSON, ~10× smaller compressed. (Caddy's `encode` line does this already.)
 
 Compose sets `TRUST_PROXY=1`, so the login rate limit uses the real address from the proxy.
 
