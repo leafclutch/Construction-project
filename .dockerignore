@@ -1,0 +1,11 @@
+node_modules
+dist
+server-dist
+.data
+.git
+.env*
+.test-users.local
+tests
+docs
+*.log
+deploy/.env
