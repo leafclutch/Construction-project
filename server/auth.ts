@@ -79,17 +79,25 @@ function startSession(c: Context, userId: string) {
   return sql`select app.session_create(${userId}, ${tokenHash(token)}, ${c.req.header('user-agent') ?? ''})`.execute(db)
 }
 
+// `platform`: the super admin login page (/superadmin). Super admins log in only there, everyone else only at /login.
+const loginBody = z.object({ email: z.string().trim().max(254), password: z.string().max(200), platform: z.boolean().default(false) })
+
 export const auth = new Hono<Env>()
-  .post('/login', valid('json', z.object({ email: z.string().trim().max(254), password: z.string().max(200) })), async (c) => {
-    const { email, password: given } = c.req.valid('json')
+  .post('/login', valid('json', loginBody), async (c) => {
+    const { email, password: given, platform } = c.req.valid('json')
     const key = `${clientIp(c)}|${email.toLowerCase()}`
     if (tooMany(key)) throw new Fail(429, 'over_request_rate_limit', 'Too many attempts.')
     const { rows } = await sql<{ user_id: string; password_hash: string }>`select * from app.login_lookup(${email})`.execute(db)
     const ok = await verify(rows[0]?.password_hash ?? (await dummyHash), given)
-    if (!rows[0] || !ok) {
+    const userId = ok ? rows[0]?.user_id : undefined
+    const admin =
+      userId && (await asUser(userId, (trx) => trx.selectFrom('platform_admins').select('user_id').where('user_id', '=', userId).executeTakeFirst()))
+    // A firm login on the super admin page looks like a wrong password, so that page gives nothing away.
+    if (!userId || (platform && !admin)) {
       attempts.get(key)!.push(Date.now())
       throw new Fail(400, 'invalid_credentials', 'Email or password is wrong.')
     }
+    if (!platform && admin) throw new Fail(403, 'use_superadmin_login', 'Super admin accounts log in on their own page.')
     attempts.delete(key)
     const previous = getCookie(c, COOKIE) // logging in again on this browser ends the old session
     if (previous) await sql`select app.session_delete(${tokenHash(previous)})`.execute(db)

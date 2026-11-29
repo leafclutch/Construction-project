@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Button, Field, FormError, Input } from '../components/ui'
+import { Button, Field, FormError, PasswordInput } from '../components/ui'
 import { api } from '../lib/api'
 import { AuthLayout } from './AuthLayout'
 import { useAuth } from './AuthProvider'
@@ -41,9 +41,9 @@ export function SetPasswordPage() {
           Logged in as <span className="font-semibold break-all">{session?.user.email}</span>
         </p>
         <Field label="New password" hint="At least 8 characters.">
-          {(id) => <Input id={id} name="password" type="password" autoComplete="new-password" required minLength={8} autoFocus />}
+          {(id) => <PasswordInput id={id} name="password" autoComplete="new-password" required minLength={8} autoFocus />}
         </Field>
-        <Field label="Type it again">{(id) => <Input id={id} name="confirm" type="password" autoComplete="new-password" required minLength={8} />}</Field>
+        <Field label="Type it again">{(id) => <PasswordInput id={id} name="confirm" autoComplete="new-password" required minLength={8} />}</Field>
         <FormError error={error} />
         <Button type="submit" busy={busy} className="w-full">
           Save password and continue
