@@ -28,6 +28,8 @@ export function getErrorMessage(error: unknown): string {
       return e.message ?? 'Not found.'
     case 'invalid_credentials':
       return 'Email or password is wrong.'
+    case 'use_superadmin_login':
+      return 'This is a super admin account. Log in on the super admin page.'
     case 'push_denied':
       return 'Notifications are blocked for this app. Allow them in the phone or browser settings, then try again.'
     case 'push_service':

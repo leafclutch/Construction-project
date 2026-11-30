@@ -1,5 +1,10 @@
-import type { ReactNode } from 'react'
-import { cx } from './ui'
+import { useEffect, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
+import { formatNumber } from '../lib/format'
+import { Button, cx } from './ui'
+
+// A busy site has thousands of rows; drawing them all froze phones (5,000 labour rows: ~12 s).
+const PAGE = 100
 
 export type Column<T> = { header: string; cell: (row: T) => ReactNode; align?: 'right'; className?: string }
 
@@ -15,10 +20,28 @@ type Props<T> = {
 
 /** Measurement-book style ledger: a table from md up, stacked rows on phones. Prints as the table. */
 export function Ledger<T>({ rows, rowKey, columns, mobile, actions, footer }: Props<T>) {
+  const [limit, setLimit] = useState(PAGE)
+  const [printing, setPrinting] = useState(false)
+  // Print / PDF is the whole ledger: draw every row before the browser lays out the print,
+  // then go back to what was on screen.
+  useEffect(() => {
+    const before = () => flushSync(() => setPrinting(true))
+    const after = () => setPrinting(false)
+    window.addEventListener('beforeprint', before)
+    window.addEventListener('afterprint', after)
+    return () => {
+      window.removeEventListener('beforeprint', before)
+      window.removeEventListener('afterprint', after)
+    }
+  }, [])
+  const shown = printing || rows.length <= limit ? rows : rows.slice(0, limit)
+  const hidden = rows.length - shown.length
+
   return (
     <>
       <ul className="md:hidden print:hidden">
-        {rows.map((r) => {
+        {/* Hidden on paper, so not drawn while printing. */}
+        {(printing ? [] : shown).map((r) => {
           const m = mobile(r)
           return (
             <li key={rowKey(r)} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-3 pl-4 pr-1 last:border-0">
@@ -56,7 +79,7 @@ export function Ledger<T>({ rows, rowKey, columns, mobile, actions, footer }: Pr
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
+            {shown.map((r) => (
               <tr key={rowKey(r)} className="border-b border-line last:border-0 hover:bg-surface-2/60">
                 {columns.map((c) => (
                   <td key={c.header} className={cx('px-4 py-3 align-middle', c.align === 'right' && 'num whitespace-nowrap text-right', c.className)}>
@@ -85,6 +108,17 @@ export function Ledger<T>({ rows, rowKey, columns, mobile, actions, footer }: Pr
           )}
         </table>
       </div>
+
+      {hidden > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 print:hidden">
+          <p className="text-sm text-muted">
+            Showing {formatNumber(shown.length)} of {formatNumber(rows.length)} · totals include all
+          </p>
+          <Button variant="secondary" onClick={() => setLimit((n) => n + PAGE)}>
+            Show {formatNumber(Math.min(PAGE, hidden))} more
+          </Button>
+        </div>
+      )}
     </>
   )
 }

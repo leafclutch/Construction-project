@@ -1,6 +1,7 @@
-import { AlertTriangle, Loader2, RotateCw } from 'lucide-react'
+import { AlertTriangle, Eye, EyeOff, Loader2, RotateCw } from 'lucide-react'
 import {
   useId,
+  useState,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
   type ReactNode,
@@ -68,6 +69,26 @@ const width = (className?: string) => (/(^|\s)w-/.test(className ?? '') ? '' : '
 
 export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...rest} className={cx(inputClass, width(className), className)} />
+}
+
+/** Password field with a show/hide button. */
+export function PasswordInput({ className, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
+  const [shown, setShown] = useState(false)
+  const Icon = shown ? EyeOff : Eye
+  return (
+    <div className={cx('relative', width(className), className)}>
+      <input {...rest} type={shown ? 'text' : 'password'} className={cx(inputClass, 'w-full pr-12')} />
+      <button
+        type="button"
+        onClick={() => setShown((s) => !s)}
+        aria-label={shown ? 'Hide password' : 'Show password'}
+        aria-pressed={shown}
+        className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-r-md text-muted hover:text-text focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+      >
+        <Icon className="size-5" aria-hidden />
+      </button>
+    </div>
+  )
 }
 
 export function Select({ className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {

@@ -52,7 +52,7 @@ Scope = the CEO's prototype (7 pages + login with Admin / Site Staff), made real
 - [x] Column-level grants: no forged created_by, no moving rows between firms, no email spoofing (migration 2, tested)
 - [x] Mobile drawer is a native modal dialog (Esc, focus trap); confirm dialogs mount only when open
 - [x] Production steps written: docs/DEPLOY.md
-- [ ] Production deploy — needs user (company Supabase account + hosting choice)
+- [ ] Production deploy — moved to Phase 9 (own server on the VPS); Supabase is no longer used
 
 ### Phase 6 — Production readiness
 - [x] My profile page (`/profile`, linked from the sidebar): edit name, change password (with confirm field), list firms with role + switch. Tested: name save shows in Team, mismatch message; real password change left to the user
@@ -64,7 +64,7 @@ Scope = the CEO's prototype (7 pages + login with Admin / Site Staff), made real
 - [x] Migration 3 (`touch_updated_at` pins search_path, Supabase advisor warning) applied to dev with the user's OK; trigger checked, `pnpm test:db` 12/12
 - [x] Brand name: **Thekka** (chosen by the user). Note: a tender-notice app "ThekkaBazar" exists in Nepal; domain availability not checked yet
 - [x] ~~Sign up / email confirm / invite codes~~ replaced by the managed model (Phase 7). No SMTP needed: no email is ever sent
-- [ ] Production Supabase project + hosting (see docs/DEPLOY.md)
+- [ ] Production on the VPS — see Phase 9 and docs/DEPLOY.md
 
 ### Phase 7 — Managed SaaS + per-project permissions (user decision 2026-11-27)
 Thekka is run by Leafclutch: super admins create firms and owner logins; owners create staff and choose, per project, what each person can do. No public signup, no email verification.
@@ -116,16 +116,20 @@ Supabase services can't serve the VPS database `construction_contractors`, so Th
 - [x] Login rate-limit memory is swept every 10 min (random emails can't grow it forever)
 - [x] App served by our own server (`SERVE_APP=1`, as in Docker) tested in the browser for the first time. Bug: the CSP blocked the inline theme script in `index.html`, so dark mode (saved or from the phone) was lost on every reload in production. Moved to `public/theme.js`; checked: dark mode holds, service worker controls the page, photo preview (blob:), file view and drawing PDF in Chrome's viewer all work, no CSP violations
 - [x] Speed: RLS called `private.can(...)` once per row (~0.5 ms each). With 5,000 labour rows the list took 2,345 ms and the Site Hub summary 4,616 ms. Migration `0003_rls_speed.sql`: owners/admins matched by firm (`admin_orgs()`), staff by their projects (`staff_projects(perm)`), once per query → 24 ms and 57 ms, same rows. A first version (projects looked up in `projects`) broke creating a project (RETURNING can't see the new row); caught by 24 failing API tests, fixed, 40/40. Fresh database migrates 0001→0003 cleanly
+- [x] Big ledgers on phones: with 5,000 labour rows the page took ~13 s and 200k DOM nodes (it drew every row twice: table + phone list). `Ledger` now shows 100 rows + "Show 100 more" (totals still over all rows); Print/PDF draws every row (table only) and then goes back. Now ~1.7 s and 4.3k nodes; print 6.9 s for 5,002 rows. API for 5,000 rows: 70–115 ms, 1.8 MB (compress at the proxy, DEPLOY §6)
 - [x] Security pass on `server/`: push endpoints limited to real push services over https (an owner could otherwise make the server POST to addresses inside the VPS); module/bucket names like `constructor` are 404 (were 500); empty or broken JSON bodies are 400 on every route (were 500); empty project/finance PATCH is 400. A junk-body sweep of all 21 write routes (126 requests) gives no 5xx. `pnpm test:db` 40/40
-- [ ] Production (each step needs the user's OK): roles.sql by the superuser, deploy, migrate, accounts `leafclutch@gmail.com` (super) + `sandesh@gmail.com` (owner)
+- [x] Production live 2026-11-29 at https://thekka.leafclutch.com.np (Coolify project "Thekka", deploys `leafclutch/Construction-project` main; files volume at /data/files). `thekka_app` created inside the shared Supabase DB container (SCRAM hash sent, since the DB logs DDL); 0001–0003 migrated over an SSH tunnel (port 5432 stays closed); the app reaches the DB over Coolify's Docker network. Smoke test: https, CSP, CSRF, rate limit not fooled by X-Forwarded-For, healthy non-root container
+- [x] Production accounts (user's OK): super admin `leafclutch@gmail.com`; demo firm "Himalayan Nirman Sewa" (owner `demo@leafclutch.com.np`, site staff `demo.staff@leafclutch.com.np`) with 3 projects and ~430 records (no drawings: they need real files). Checked per role as `thekka_app`: owner 3 projects, staff 1 and no money
+- [x] Super admin login is its own page `/superadmin` (server-enforced: super admins only there, firm logins only at `/login`; a firm login at `/superadmin` just reads "wrong password"). New login look (ink brand panel / phone band with hazard stripe) and a show-password button on every password field. Tested 1366/375/320, dark, API 41/41
+- [ ] Real Android install + push on the live domain; drawings in the demo firm
 
 ## Open decisions (user / CEO)
 - Money additions inside existing pages (material amount + paid/due, labour advance, client payments on Site Hub). Not built until approved.
 - BS (Bikram Sambat) dates in the UI.
 
 ## Blockers
-- Production needs from the user: a superuser to run `db/roles.sql`; SSH/deploy access to the VPS; a domain for HTTPS; their OK for each step in `docs/DEPLOY.md`.
 - The VPS database password was shared in chat: rotate it, and firewall port 5432.
+- Secrets pasted in chat on 2026-11-29 must be rotated by the user: the Coolify SSH key, the Coolify API token, the `construction_admin` password, and the super admin password.
 - The dev Supabase project is no longer used; it can be deleted once the user is happy (their call).
 
 ## Test log
