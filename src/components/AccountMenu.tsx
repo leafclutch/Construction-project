@@ -90,9 +90,15 @@ export function AccountMenu({ profilePath }: { profilePath: string }) {
         aria-controls={menuId}
         aria-label="Account menu"
         onClick={() => (open ? hide() : show())}
-        className="grid size-11 shrink-0 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        className="group grid size-11 shrink-0 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
       >
-        <Avatar className={cx('size-9 text-sm ring-2 transition-shadow', open ? 'ring-hivis/60' : 'ring-transparent hover:ring-hivis/40')} />
+        {/* Google-style: a thin ring and a slight darken on hover, the ring stays while the menu is open. */}
+        <Avatar
+          className={cx(
+            'size-9 text-sm outline-offset-2 outline-current/40 transition-[filter] group-hover:outline-2 group-hover:brightness-95',
+            open && 'outline-2',
+          )}
+        />
       </button>
 
       <div
