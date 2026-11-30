@@ -22,7 +22,10 @@ function NotFound() {
 export const router = createBrowserRouter([
   {
     element: <GuestOnly />,
-    children: [{ path: '/login', element: <LoginPage /> }],
+    children: [
+      { path: '/login', element: <LoginPage /> },
+      { path: '/superadmin', element: <LoginPage platform /> },
+    ],
   },
   {
     element: <RequireAuth />,

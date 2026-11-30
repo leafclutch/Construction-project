@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router'
 import { useAuth } from '../auth/AuthProvider'
 import { Avatar, useRoleLine } from '../components/AccountMenu'
 import { useToast } from '../components/toast'
-import { Button, cx, Field, FormError, Input, PageHeader, Panel } from '../components/ui'
+import { Button, cx, Field, FormError, Input, PageHeader, PasswordInput, Panel } from '../components/ui'
 import { ROLE_LABEL } from '../lib/brand'
 import { compressImage } from '../lib/compressImage'
 import { isInstalled, isIos } from '../lib/install'
@@ -149,8 +149,8 @@ function PasswordForm() {
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
-      <Field label="New password">{(id) => <Input id={id} name="password" type="password" autoComplete="new-password" required minLength={8} />}</Field>
-      <Field label="Type it again">{(id) => <Input id={id} name="confirm" type="password" autoComplete="new-password" required minLength={8} />}</Field>
+      <Field label="New password">{(id) => <PasswordInput id={id} name="password" autoComplete="new-password" required minLength={8} />}</Field>
+      <Field label="Type it again">{(id) => <PasswordInput id={id} name="confirm" autoComplete="new-password" required minLength={8} />}</Field>
       <FormError error={error} />
       <Button type="submit" busy={busy} className="self-start">
         Change password

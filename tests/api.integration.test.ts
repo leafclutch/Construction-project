@@ -143,6 +143,14 @@ describe('login and sessions', () => {
     expect((await call({ ...ownerA, cookie: 'thekka_session=forged' }, 'GET', '/auth/me')).status).toBe(401)
   })
 
+  it('super admins log in only on their own page, everyone else only on the normal one', async () => {
+    const asLogin = (email: string, platform?: boolean) => call(null, 'POST', '/auth/login', { email, password, platform })
+    expect((await asLogin(support.email)).body.code).toBe('use_superadmin_login')
+    expect((await asLogin(support.email, true)).status).toBe(200)
+    expect((await asLogin(ownerA.email, true)).body.code).toBe('invalid_credentials') // the page gives nothing away
+    expect((await asLogin(ownerA.email, false)).status).toBe(200)
+  })
+
   it('stops guessing after 5 tries a minute', async () => {
     const email = mail('guess')
     for (let i = 0; i < 5; i++) await call(null, 'POST', '/auth/login', { email, password: 'x' })

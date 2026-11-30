@@ -48,7 +48,7 @@ type AuthState = {
   /** Super admin only: open a firm read-only, or null to leave it */
   viewOrg: (org: { id: string; name: string } | null) => void
   refresh: () => Promise<void>
-  signIn: (email: string, password: string) => Promise<void>
+  signIn: (email: string, password: string, platform?: boolean) => Promise<void>
   signOut: () => Promise<void>
 }
 
@@ -144,8 +144,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const signIn = useCallback(
-    async (email: string, password: string) => {
-      await api('POST', '/auth/login', { email, password })
+    async (email: string, password: string, platform = false) => {
+      await api('POST', '/auth/login', { email, password, platform })
       localStorage.removeItem(LOGOUT_KEY)
       await refresh()
     },

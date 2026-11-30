@@ -26,7 +26,10 @@ export function RequireAuth() {
         <ErrorState error={loadError} onRetry={() => void refresh()} />
       </div>
     )
-  if (!session) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
+  if (!session) {
+    const login = location.pathname.startsWith('/platform') ? '/superadmin' : '/login'
+    return <Navigate to={login} replace state={{ from: location.pathname + location.search }} />
+  }
   if (mustChangePassword) return <SetPasswordPage />
   return <Outlet />
 }
